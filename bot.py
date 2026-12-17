@@ -4,7 +4,10 @@ import re
 import sys
 import traceback
 import requests
+import jdatetime
 
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
 from bidi.algorithm import get_display
@@ -15,6 +18,7 @@ SOURCE_URL = "https://babazar.ir/"
 BACKGROUND = "poster_background.png"
 
 GOLD = (255, 195, 65)
+BLACK = (8, 6, 4)
 
 def rtl(text):
     return get_display(arabic_reshaper.reshape(str(text)))
@@ -30,6 +34,11 @@ def get_font(size):
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
     raise FileNotFoundError("Persian font not found")
+
+def persian_digits(value):
+    return str(value).translate(
+        str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+    )
 
 def get_price():
     r = requests.get(
@@ -61,48 +70,100 @@ def get_price():
 
     return price
 
+def draw_center(draw, text, y, font, color, width):
+    shaped = rtl(text)
+    box = draw.textbbox((0, 0), shaped, font=font)
+    text_width = box[2] - box[0]
+    x = (width - text_width) // 2 - box[0]
+    draw.text((x, y), shaped, font=font, fill=color)
+
 def create_poster(price):
     if not os.path.exists(BACKGROUND):
-        raise FileNotFoundError(
-            "poster_background.png not found"
-        )
+        raise FileNotFoundError(BACKGROUND)
 
     img = Image.open(BACKGROUND).convert("RGB")
+    width, height = img.size
     draw = ImageDraw.Draw(img)
 
-    # نمایش قیمت با ارقام فارسی
-    price_text = f"{price:,}".translate(
-        str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+    sx = width / 1229
+    sy = height / 1536
+
+    def coords(x1, y1, x2, y2):
+        return (
+            int(x1 * sx),
+            int(y1 * sy),
+            int(x2 * sx),
+            int(y2 * sy)
+        )
+
+    # پاک کردن نوشته و قیمت قبلی، بدون پوشاندن قاب طلایی
+    draw.rounded_rectangle(
+        coords(125, 965, 1100, 1195),
+        radius=int(28 * sx),
+        fill=BLACK
     )
-    text = rtl(price_text)
 
-    # تنظیم خودکار اندازه فونت
-    max_width = int(img.width * 0.78)
-    size = int(img.width * 0.105)
+    # قیمت جدید
+    price_text = persian_digits(f"{price:,}")
+    price_text = rtl(price_text)
 
-    while size > 20:
+    max_width = int(width * 0.78)
+    size = int(width * 0.105)
+
+    while size > 25:
         font = get_font(size)
-        bbox = draw.textbbox((0, 0), text, font=font)
-        if bbox[2] - bbox[0] <= max_width:
+        box = draw.textbbox((0, 0), price_text, font=font)
+        if box[2] - box[0] <= max_width:
             break
         size -= 2
 
-    bbox = draw.textbbox((0, 0), text, font=font)
-    text_width = bbox[2] - bbox[0]
-    text_height = bbox[3] - bbox[1]
+    box = draw.textbbox((0, 0), price_text, font=font)
+    text_height = box[3] - box[1]
+    y = int(1000 * sy)
 
-    x = (img.width - text_width) // 2
+    draw_center(
+        draw, price_text, y,
+        font, GOLD, width
+    )
 
-    # مرکز کادر قیمت در پوستر
-    y = int(img.height * 0.70) - text_height // 2
+    # عبارت تومان زیر قیمت
+    toman_font = get_font(int(48 * sy))
+    draw_center(
+        draw, "تومان", int(1135 * sy),
+        toman_font, GOLD, width
+    )
 
-    draw.text(
-        (x, y),
-        text,
-        font=font,
-        fill=GOLD,
-        stroke_width=1,
-        stroke_fill=(90, 45, 0)
+    # تاریخ شمسی روز
+    now = datetime.now(ZoneInfo("Asia/Tehran"))
+    jalali = jdatetime.date.fromgregorian(
+        year=now.year,
+        month=now.month,
+        day=now.day
+    )
+    date_text = (
+        f"{jalali.year:04d}/"
+        f"{jalali.month:02d}/"
+        f"{jalali.day:02d}"
+    )
+    date_text = persian_digits(date_text)
+
+    # جایگزینی تاریخ قبلی درون کادر تاریخ
+    draw.rounded_rectangle(
+        coords(205, 1315, 875, 1385),
+        radius=int(25 * sx),
+        fill=(235, 177, 55),
+        outline=(255, 215, 115),
+        width=max(2, int(3 * sx))
+    )
+
+    date_font = get_font(int(38 * sy))
+    draw_center(
+        draw,
+        f"تاریخ: {date_text}",
+        int(1328 * sy),
+        date_font,
+        (25, 13, 3),
+        width
     )
 
     img.save("zarara_poster.jpg", quality=95)
@@ -134,9 +195,7 @@ def send_photo():
 
     result = response.json()
     if result.get("ok") is False:
-        raise RuntimeError(
-            result.get("description", "Photo sending failed")
-        )
+        raise RuntimeError(result.get("description"))
 
     print("PHOTO SENT SUCCESSFULLY")
 
