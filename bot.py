@@ -2,7 +2,6 @@
 import re
 import requests
 import traceback
-from html.parser import HTMLParser
 
 try:
     response = requests.get(
@@ -14,19 +13,25 @@ try:
 
     page = response.text
 
-    print("Page length:", len(page))
+    pattern = (
+        r'href="/markets/GOLD18".*?'
+        r'طلای ۱۸ عیار.*?'
+        r'<span[^>]*>\s*([\d,]+)\s*</span>'
+    )
 
-    # Show the exact text around GOLD18
-    match = re.search(r"GOLD18", page, re.I)
+    match = re.search(pattern, page, re.S)
 
     if not match:
-        raise ValueError("GOLD18 not found in HTML")
+        raise ValueError("قیمت GOLD18 پیدا نشد")
 
-    start = max(0, match.start() - 300)
-    end = min(len(page), match.end() + 500)
+    price = int(match.group(1).replace(",", ""))
 
-    print("TEXT AROUND GOLD18:")
-    print(page[start:end])
+    if not 1_000_000 <= price <= 1_000_000_000:
+        raise ValueError("قیمت دریافت‌شده معتبر نیست")
+
+    print("SOURCE: Babazar")
+    print("GOLD18 PRICE:", f"{price:,}", "Toman")
+    print("PRICE EXTRACTION: SUCCESS")
 
 except Exception:
     traceback.print_exc()
