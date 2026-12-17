@@ -4,10 +4,7 @@ import re
 import sys
 import traceback
 import requests
-import jdatetime
 
-from datetime import datetime
-from zoneinfo import ZoneInfo
 from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
 from bidi.algorithm import get_display
@@ -30,9 +27,11 @@ def get_font(size):
         "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
+
     for path in paths:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
+
     raise FileNotFoundError("Persian font not found")
 
 def persian_digits(value):
@@ -41,30 +40,33 @@ def persian_digits(value):
     )
 
 def get_price():
-    r = requests.get(
+    response = requests.get(
         SOURCE_URL,
         headers={"User-Agent": "Mozilla/5.0"},
         timeout=30
     )
-    r.raise_for_status()
+    response.raise_for_status()
 
     card = re.search(
         r'href="/markets/GOLD18".*?</a>',
-        r.text,
+        response.text,
         re.I | re.S
     )
+
     if not card:
         raise ValueError("GOLD18 not found")
 
-    m = re.search(
+    match = re.search(
         r'<span[^>]*>\s*([\d,]+)\s*</span>',
         card.group(0),
         re.I | re.S
     )
-    if not m:
+
+    if not match:
         raise ValueError("Gold price not found")
 
-    price = int(m.group(1).replace(",", ""))
+    price = int(match.group(1).replace(",", ""))
+
     if not 1_000_000 <= price <= 1_000_000_000:
         raise ValueError("Invalid gold price")
 
@@ -73,9 +75,16 @@ def get_price():
 def draw_center(draw, text, y, font, color, width):
     shaped = rtl(text)
     box = draw.textbbox((0, 0), shaped, font=font)
+
     text_width = box[2] - box[0]
     x = (width - text_width) // 2 - box[0]
-    draw.text((x, y), shaped, font=font, fill=color)
+
+    draw.text(
+        (x, y),
+        shaped,
+        font=font,
+        fill=color
+    )
 
 def create_poster(price):
     if not os.path.exists(BACKGROUND):
@@ -88,7 +97,7 @@ def create_poster(price):
     sx = width / 1229
     sy = height / 1536
 
-    def coords(x1, y1, x2, y2):
+    def area(x1, y1, x2, y2):
         return (
             int(x1 * sx),
             int(y1 * sy),
@@ -96,74 +105,59 @@ def create_poster(price):
             int(y2 * sy)
         )
 
-    # پاک کردن نوشته و قیمت قبلی، بدون پوشاندن قاب طلایی
+    # پاک کردن کامل نوشته‌های قبلی داخل کادر قیمت
     draw.rounded_rectangle(
-        coords(125, 965, 1100, 1195),
-        radius=int(28 * sx),
+        area(125, 950, 1100, 1200),
+        radius=int(35 * sx),
         fill=BLACK
     )
 
     # قیمت جدید
-    price_text = persian_digits(f"{price:,}")
-    price_text = rtl(price_text)
+    price_text = rtl(persian_digits(f"{price:,}"))
 
+    font_size = int(width * 0.105)
     max_width = int(width * 0.78)
-    size = int(width * 0.105)
 
-    while size > 25:
-        font = get_font(size)
-        box = draw.textbbox((0, 0), price_text, font=font)
+    while font_size > 25:
+        price_font = get_font(font_size)
+        box = draw.textbbox(
+            (0, 0),
+            price_text,
+            font=price_font
+        )
+
         if box[2] - box[0] <= max_width:
             break
-        size -= 2
 
-    box = draw.textbbox((0, 0), price_text, font=font)
-    text_height = box[3] - box[1]
-    y = int(1000 * sy)
+        font_size -= 2
 
-    draw_center(
-        draw, price_text, y,
-        font, GOLD, width
-    )
-
-    # عبارت تومان زیر قیمت
-    toman_font = get_font(int(48 * sy))
-    draw_center(
-        draw, "تومان", int(1135 * sy),
-        toman_font, GOLD, width
-    )
-
-    # تاریخ شمسی روز
-    now = datetime.now(ZoneInfo("Asia/Tehran"))
-    jalali = jdatetime.date.fromgregorian(
-        year=now.year,
-        month=now.month,
-        day=now.day
-    )
-    date_text = (
-        f"{jalali.year:04d}/"
-        f"{jalali.month:02d}/"
-        f"{jalali.day:02d}"
-    )
-    date_text = persian_digits(date_text)
-
-    # جایگزینی تاریخ قبلی درون کادر تاریخ
-    draw.rounded_rectangle(
-        coords(205, 1315, 875, 1385),
-        radius=int(25 * sx),
-        fill=(235, 177, 55),
-        outline=(255, 215, 115),
-        width=max(2, int(3 * sx))
-    )
-
-    date_font = get_font(int(38 * sy))
+    # قرار دادن قیمت در مرکز کادر
     draw_center(
         draw,
-        f"تاریخ: {date_text}",
-        int(1328 * sy),
-        date_font,
-        (25, 13, 3),
+        price_text,
+        int(970 * sy),
+        price_font,
+        GOLD,
         width
+    )
+
+    # تومان زیر قیمت
+    toman_font = get_font(int(48 * sy))
+
+    draw_center(
+        draw,
+        "تومان",
+        int(1100 * sy),
+        toman_font,
+        GOLD,
+        width
+    )
+
+    # حذف کادر تاریخ و نوشته قدیمی آن
+    draw.rounded_rectangle(
+        area(300, 1295, 930, 1395),
+        radius=int(30 * sx),
+        fill=BLACK
     )
 
     img.save("zarara_poster.jpg", quality=95)
@@ -191,11 +185,15 @@ def send_photo():
 
     print("Bale HTTP:", response.status_code)
     print("Bale response:", response.text[:1000])
+
     response.raise_for_status()
 
     result = response.json()
+
     if result.get("ok") is False:
-        raise RuntimeError(result.get("description"))
+        raise RuntimeError(
+            result.get("description", "Photo sending failed")
+        )
 
     print("PHOTO SENT SUCCESSFULLY")
 
