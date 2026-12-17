@@ -2,6 +2,7 @@
 import os
 import re
 import sys
+import glob
 import traceback
 import requests
 import jdatetime
@@ -16,9 +17,14 @@ BOT_TOKEN = os.environ.get("BALE_BOT_TOKEN")
 CHANNEL = "@ZarAraOnlineGoldGallery"
 SOURCE_URL = "https://babazar.ir/"
 
-WIDTH, HEIGHT = 1080, 1350
-GOLD = (232, 183, 75)
-BLACK = (8, 7, 5)
+W, H = 1080, 1350
+
+BLACK = (7, 7, 8)
+DARK = (15, 13, 10)
+GOLD = (218, 174, 85)
+LIGHT_GOLD = (246, 220, 157)
+WHITE = (247, 241, 226)
+MUTED = (174, 157, 125)
 
 
 def rtl(text):
@@ -26,15 +32,24 @@ def rtl(text):
 
 
 def get_font(size):
-    paths = [
+    candidates = [
         "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
 
-    for path in paths:
+    for path in candidates:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
+
+    found = glob.glob(
+        "/usr/share/fonts/**/*Arabic*.ttf",
+        recursive=True
+    )
+
+    if found:
+        return ImageFont.truetype(found[0], size)
 
     raise FileNotFoundError("Persian font not found")
 
@@ -74,55 +89,93 @@ def get_price():
 
 
 def create_poster(price):
-    img = Image.new("RGB", (WIDTH, HEIGHT), BLACK)
+    img = Image.new("RGB", (W, H), BLACK)
     draw = ImageDraw.Draw(img)
 
+    # پس زمینه و قاب های طلایی
     draw.rounded_rectangle(
-        (35, 35, 1045, 1315),
-        radius=35,
+        (24, 24, W - 24, H - 24),
+        radius=38,
+        fill=DARK,
         outline=GOLD,
-        width=5
+        width=4
     )
 
-    def center(y, text, size, color):
+    draw.rounded_rectangle(
+        (43, 43, W - 43, H - 43),
+        radius=29,
+        outline=(91, 70, 38),
+        width=2
+    )
+
+    # تزئینات گوشه ها
+    for x, y in [(75, 75), (W - 75, 75),
+                 (75, H - 75), (W - 75, H - 75)]:
+        draw.ellipse(
+            (x - 7, y - 7, x + 7, y + 7),
+            fill=LIGHT_GOLD
+        )
+
+    def centered(y, text, size, color, font_path=None):
         font = get_font(size)
         shaped = rtl(text)
         box = draw.textbbox((0, 0), shaped, font=font)
-        x = (WIDTH - (box[2] - box[0])) // 2
+        x = (W - (box[2] - box[0])) // 2
         draw.text((x, y), shaped, font=font, fill=color)
 
-    center(140, "✦", 100, GOLD)
-    center(290, "گالری طلای آنلاین زرآرا", 58, GOLD)
+    # نشان تزئینی بالا
+    draw.ellipse((475, 105, 605, 235), outline=GOLD, width=3)
+    draw.ellipse((490, 120, 590, 220), outline=(110, 82, 42), width=2)
+    centered(128, "ز", 76, LIGHT_GOLD)
 
-    draw.line((130, 390, 950, 390), fill=GOLD, width=3)
+    # نام برند
+    centered(275, "گالری طلای آنلاین زرآرا",  sixty := 60, LIGHT_GOLD)
+    centered(365, "زیبایی درخشش و اصالت", 32, MUTED)
 
-    center(460, "قیمت روز طلا", 88, GOLD)
-    center(610, "طلای ۱۸ عیار", 58, GOLD)
-    center(700, "قیمت هر گرم به تومان", 42, GOLD)
+    draw.line((155, 445, 925, 445), fill=GOLD, width=2)
+    draw.ellipse((532, 437, 548, 453), fill=LIGHT_GOLD)
 
+    # عنوان
+    centered(505, "قیمت روز طلا", 76, WHITE)
+    centered(625, "طلای ۱۸ عیار", 55, LIGHT_GOLD)
+    centered(705, "قیمت هر گرم", 36, MUTED)
+
+    # قاب قیمت
     draw.rounded_rectangle(
-        (100, 800, 980, 1030),
-        radius=30,
+        (105, 795, 975, 1055),
+        radius=34,
+        fill=(10, 9, 7),
         outline=GOLD,
-        width=5
+        width=4
     )
 
-    center(850, f"{price:,}", 95, GOLD)
-    center(1060, "تومان", 45, GOLD)
+    draw.rounded_rectangle(
+        (119, 809, 961, 1041),
+        radius=27,
+        outline=(100, 77, 42),
+        width=2
+    )
 
+    centered(855, f"{price:,}", 100, LIGHT_GOLD)
+    centered(1080, "تومان", 42, WHITE)
+
+    # تاریخ شمسی
     now = datetime.now(ZoneInfo("Asia/Tehran"))
-
-    date = jdatetime.date.fromgregorian(
+    d = jdatetime.date.fromgregorian(
         year=now.year,
         month=now.month,
         day=now.day
     )
 
-    date_text = f"{date.year:04d}/{date.month:02d}/{date.day:02d}"
+    date_text = f"{d.year:04d}/{d.month:02d}/{d.day:02d}"
 
-    center(1180, f"تاریخ: {date_text}", 38, GOLD)
+    draw.line((230, 1170, 850, 1170), fill=(100, 77, 42), width=2)
+    centered(1200, f"تاریخ: {date_text}", 34, LIGHT_GOLD)
 
-    img.save("zarara_poster.jpg", quality=95)
+    centered(1270, "زرآرا | انتخابی از جنس درخشش", 25, MUTED)
+
+    img.save("zarara_poster.jpg", quality=96)
+    print("POSTER CREATED: zarara_poster.jpg")
 
     return date_text
 
@@ -170,11 +223,10 @@ def main():
     price = get_price()
     print("GOLD18:", f"{price:,}")
 
-    print("STEP 2: CREATE POSTER")
+    print("STEP 2: CREATE NEW POSTER")
     date_text = create_poster(price)
-    print("POSTER CREATED")
 
-    print("STEP 3: SEND PHOTO TO BALE")
+    print("STEP 3: SEND PHOTO")
     send_photo(price, date_text)
 
     print("ALL STEPS COMPLETED")
