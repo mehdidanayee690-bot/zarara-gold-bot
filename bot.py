@@ -1,35 +1,33 @@
 
 import re
 import requests
+import traceback
 from html.parser import HTMLParser
 
-URL = "https://babazar.ir/"
+try:
+    response = requests.get(
+        "https://babazar.ir/",
+        headers={"User-Agent": "Mozilla/5.0"},
+        timeout=30
+    )
+    response.raise_for_status()
 
-response = requests.get(
-    URL,
-    headers={"User-Agent": "Mozilla/5.0"},
-    timeout=30
-)
-response.raise_for_status()
+    page = response.text
 
-page = response.text
+    print("Page length:", len(page))
 
-# Find GOLD18 price near its market symbol
-pattern = (
-    r'طلای\s*۱۸\s*عیار\s*GOLD18'
-    r'.{0,100}?([\d,]+)'
-)
+    # Show the exact text around GOLD18
+    match = re.search(r"GOLD18", page, re.I)
 
-match = re.search(pattern, page, re.S)
+    if not match:
+        raise ValueError("GOLD18 not found in HTML")
 
-if not match:
-    raise ValueError("قیمت طلای ۱۸ عیار پیدا نشد")
+    start = max(0, match.start() - 300)
+    end = min(len(page), match.end() + 500)
 
-price = int(match.group(1).replace(",", ""))
+    print("TEXT AROUND GOLD18:")
+    print(page[start:end])
 
-if not 1_000_000 <= price <= 1_000_000_000:
-    raise ValueError("قیمت دریافت‌شده معتبر نیست")
-
-print("SOURCE: Babazar")
-print("GOLD18 PRICE:", f"{price:,}", "Toman")
-print("PRICE EXTRACTION: SUCCESS")
+except Exception:
+    traceback.print_exc()
+    raise
