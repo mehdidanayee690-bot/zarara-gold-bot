@@ -1,47 +1,60 @@
-
-import os
 import re
 import requests
-from datetime import datetime
-from zoneinfo import ZoneInfo
+from html.parser import HTMLParser
 
-PRICE_URL = "https://www.tgju.org/profile/geram18"
+URL = "https://babazar.ir/"
 
-def get_gold_price():
-    response = requests.get(
-        PRICE_URL,
-        headers={"User-Agent": "Mozilla/5.0"},
-        timeout=20
-    )
-    response.raise_for_status()
+class PageText(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.skip = False
 
-    html = response.text
+    def handle_starttag(self, tag, attrs):
+        if tag in ("script", "style", "noscript"):
+            self.skip = True
 
-    match = re.search(
-        r'<span[^>]*data-col="info.last_price"[^>]*>(.*?)</span>',
-        html,
-        re.S
-    )
+    def handle_endtag(self, tag):
+        if tag in ("script", "style", "noscript"):
+            self.skip = False
 
-    if not match:
-        raise ValueError("قیمت در صفحه پیدا نشد")
+    def handle_data(self, data):
+        if not self.skip:
+            self.parts.append(data)
 
-    digits = re.sub(r"\D", "", match.group(1))
+response = requests.get(
+    URL,
+    headers={"User-Agent": "Mozilla/5.0"},
+    timeout=30
+)
+print("HTTP status:", response.status_code)
+response.raise_for_status()
 
-    if not digits:
-        raise ValueError("قیمت معتبر نیست")
+parser = PageText()
+parser.feed(response.text)
+page = " ".join(parser.parts)
+page = re.sub(r"\s+", " ", page)
 
-    return int(digits)
+print("Page received:", len(response.text), "characters")
+print("Page title:", re.search(
+    r"<title[^>]*>(.*?)</title>",
+    response.text,
+    re.I | re.S
+).group(1).strip() if re.search(
+    r"<title[^>]*>(.*?)</title>",
+    response.text,
+    re.I | re.S
+) else "Not found")
 
-def main():
-    now = datetime.now(ZoneInfo("Asia/Tehran"))
-    price = get_gold_price()
+matches = list(re.finditer(
+    r"(طلای?\s*)?(۱۸|18)\s*عیار|قیمت\s*طلا",
+    page,
+    re.I
+))
 
-    print("ZarAra - Gold Price Test")
-    print("Date:", now.strftime("%Y-%m-%d %H:%M"))
-    print("18K Gold Price:", price)
-    print("Unit must be verified before publication.")
-    print("TEST ONLY - No channel message sent.")
+print("Relevant sections found:", len(matches))
 
-if __name__ == "__main__":
-    main()
+for match in matches[:8]:
+    start = max(0, match.start() - 150)
+    end = min(len(page), match.end() + 250)
+    print("SECTION:", page[start:end])
