@@ -33,9 +33,11 @@ def get_font(size):
         "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
+
     for path in paths:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
+
     raise FileNotFoundError("Persian font not found")
 
 def persian_digits(value):
@@ -63,14 +65,16 @@ def get_price():
         response.text,
         re.I | re.S
     )
+
     if not card:
-        raise ValueError("GOLD18 not found on Babazar")
+        raise ValueError("GOLD18 not found")
 
     match = re.search(
         r'<span[^>]*>\s*([\d,]+)\s*</span>',
         card.group(0),
         re.I | re.S
     )
+
     if not match:
         raise ValueError("Gold price not found")
 
@@ -82,11 +86,6 @@ def get_price():
     return price
 
 def create_poster(price):
-    if not os.path.exists("poster_background.png"):
-        raise FileNotFoundError(
-            "poster_background.png not found"
-        )
-
     img = Image.open("poster_background.png").convert("RGB")
     img = img.resize(
         (WIDTH, HEIGHT),
@@ -95,54 +94,17 @@ def create_poster(price):
 
     draw = ImageDraw.Draw(img)
 
-    # Brand and tagline
-    draw_center(
-        draw,
-        "گالری طلای آنلاین زرآرا",
-        105,
-         fifty := 50,
-        GOLD
-    )
-    draw_center(
-        draw,
-        "زیبایی، درخشش و اصالت",
-        180,
-         thirty := 30,
-        WHITE
-    )
+    draw_center(draw, "گالری طلای آنلاین زرآرا", 105, 50, GOLD)
+    draw_center(draw, "زیبایی، درخشش و اصالت", 180, 30, WHITE)
 
-    # Gold price headings
-    draw_center(
-        draw,
-        "قیمت روز طلا",
-        510,
-        45,
-        GOLD
-    )
-    draw_center(
-        draw,
-        "طلای ۱۸ عیار",
-        590,
-        38,
-        WHITE
-    )
+    draw_center(draw, "قیمت روز طلا", 510, 45, GOLD)
+    draw_center(draw, "طلای ۱۸ عیار", 590, 38, WHITE)
 
-    # Live price
+    # Price
+    draw.rectangle((150, 735, 930, 975), fill=BLACK)
     price_text = persian_digits(f"{price:,}")
-    draw_center(
-        draw,
-        price_text,
-        760,
-        82,
-        GOLD
-    )
-    draw_center(
-        draw,
-        "تومان",
-        880,
-        42,
-        GOLD
-    )
+    draw_center(draw, price_text, 770, 82, GOLD)
+    draw_center(draw, "تومان", 880, 42, GOLD)
 
     # Persian date
     now = datetime.now(ZoneInfo("Asia/Tehran"))
@@ -158,15 +120,7 @@ def create_poster(price):
         f"{persian_digits(f'{jalali.day:02d}')}"
     )
 
-    draw_center(
-        draw,
-        date_text,
-        1165,
-        36,
-        GOLD
-    )
-
-    # Footer
+    draw_center(draw, date_text, 1165, 36, GOLD)
     draw_center(
         draw,
         "زرآرا | انتخابی از جنس درخشش",
@@ -178,7 +132,7 @@ def create_poster(price):
     img.save("zarara_poster.jpg", quality=95)
     return date_text
 
-def send_photo(date_text):
+def send_photo():
     if not BOT_TOKEN:
         raise ValueError("BALE_BOT_TOKEN is missing")
 
@@ -187,10 +141,7 @@ def send_photo(date_text):
     with open("zarara_poster.jpg", "rb") as photo:
         response = requests.post(
             url,
-            data={
-                "chat_id": CHANNEL,
-                "caption": f"قیمت روز طلای ۱۸ عیار | {date_text}"
-            },
+            data={"chat_id": CHANNEL},
             files={
                 "photo": (
                     "zarara_poster.jpg",
@@ -207,10 +158,9 @@ def send_photo(date_text):
     response.raise_for_status()
 
     result = response.json()
+
     if result.get("ok") is False:
-        raise RuntimeError(
-            result.get("description", "Photo sending failed")
-        )
+        raise RuntimeError(result.get("description"))
 
     print("PHOTO SENT SUCCESSFULLY")
 
@@ -220,10 +170,10 @@ def main():
     print("GOLD18:", f"{price:,}")
 
     print("STEP 2: CREATE POSTER")
-    date_text = create_poster(price)
+    create_poster(price)
 
     print("STEP 3: SEND PHOTO")
-    send_photo(date_text)
+    send_photo()
 
     print("ALL STEPS COMPLETED")
 
