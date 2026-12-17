@@ -20,8 +20,10 @@ WIDTH, HEIGHT = 1080, 1350
 GOLD = (232, 183, 75)
 BLACK = (8, 7, 5)
 
+
 def rtl(text):
     return get_display(arabic_reshaper.reshape(str(text)))
+
 
 def get_font(size):
     paths = [
@@ -29,41 +31,47 @@ def get_font(size):
         "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
+
     for path in paths:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
+
     raise FileNotFoundError("Persian font not found")
 
+
 def get_price():
-    r = requests.get(
+    response = requests.get(
         SOURCE_URL,
         headers={"User-Agent": "Mozilla/5.0"},
         timeout=30
     )
-    r.raise_for_status()
+    response.raise_for_status()
 
     card = re.search(
         r'href="/markets/GOLD18".*?</a>',
-        r.text,
+        response.text,
         re.I | re.S
     )
+
     if not card:
         raise ValueError("GOLD18 not found")
 
-    m = re.search(
+    match = re.search(
         r'<span[^>]*>\s*([\d,]+)\s*</span>',
         card.group(0),
         re.I | re.S
     )
-    if not m:
+
+    if not match:
         raise ValueError("Gold price not found")
 
-    price = int(m.group(1).replace(",", ""))
+    price = int(match.group(1).replace(",", ""))
 
     if not 1_000_000 <= price <= 1_000_000_000:
         raise ValueError("Invalid gold price")
 
     return price
+
 
 def create_poster(price):
     img = Image.new("RGB", (WIDTH, HEIGHT), BLACK)
@@ -77,11 +85,11 @@ def create_poster(price):
     )
 
     def center(y, text, size, color):
-        f = get_font(size)
-        t = rtl(text)
-        box = draw.textbbox((0, 0), t, font=f)
+        font = get_font(size)
+        shaped = rtl(text)
+        box = draw.textbbox((0, 0), shaped, font=font)
         x = (WIDTH - (box[2] - box[0])) // 2
-        draw.text((x, y), t, font=f, fill=color)
+        draw.text((x, y), shaped, font=font, fill=color)
 
     center(140, "✦", 100, GOLD)
     center(290, "گالری طلای آنلاین زرآرا", 58, GOLD)
@@ -103,36 +111,46 @@ def create_poster(price):
     center(1060, "تومان", 45, GOLD)
 
     now = datetime.now(ZoneInfo("Asia/Tehran"))
-    d = jdatetime.date.fromgregorian(
+
+    date = jdatetime.date.fromgregorian(
         year=now.year,
         month=now.month,
         day=now.day
     )
-    date_text = f"{d.year:04d}/{d.month:02d}/{d.day:02d}"
+
+    date_text = f"{date.year:04d}/{date.month:02d}/{date.day:02d}"
 
     center(1180, f"تاریخ: {date_text}", 38, GOLD)
 
     img.save("zarara_poster.jpg", quality=95)
+
     return date_text
 
-def test_text_message(price, date_text):
+
+def send_photo(price, date_text):
     if not BOT_TOKEN:
         raise ValueError("BALE_BOT_TOKEN is missing")
 
-    url = f"https://tapi.bale.ai/bot{BOT_TOKEN}/sendMessage"
+    url = f"https://tapi.bale.ai/bot{BOT_TOKEN}/sendPhoto"
 
-    response = requests.post(
-        url,
-        json={
-            "chat_id": CHANNEL,
-            "text": (
-                "آزمایش ربات زرآرا\n"
-                f"قیمت طلای ۱۸ عیار: {price:,} تومان\n"
-                f"تاریخ: {date_text}"
-            )
-        },
-        timeout=30
+    caption = (
+        "گالری طلای آنلاین زرآرا\n"
+        f"قیمت هر گرم طلای ۱۸ عیار: {price:,} تومان\n"
+        f"تاریخ: {date_text}"
     )
+
+    with open("zarara_poster.jpg", "rb") as photo:
+        response = requests.post(
+            url,
+            data={
+                "chat_id": CHANNEL,
+                "caption": caption
+            },
+            files={
+                "photo": ("zarara_poster.jpg", photo, "image/jpeg")
+            },
+            timeout=60
+        )
 
     print("Bale HTTP:", response.status_code)
     print("Bale response:", response.text[:1500])
@@ -140,10 +158,12 @@ def test_text_message(price, date_text):
     response.raise_for_status()
 
     result = response.json()
-    if result.get("ok") is False:
-        raise RuntimeError(result.get("description", "Bale send failed"))
 
-    print("TEXT MESSAGE: SUCCESS")
+    if result.get("ok") is False:
+        raise RuntimeError(result.get("description", "Photo sending failed"))
+
+    print("PHOTO SENT SUCCESSFULLY")
+
 
 def main():
     print("STEP 1: GET PRICE")
@@ -152,12 +172,13 @@ def main():
 
     print("STEP 2: CREATE POSTER")
     date_text = create_poster(price)
-    print("POSTER CREATED: zarara_poster.jpg")
+    print("POSTER CREATED")
 
-    print("STEP 3: TEST TEXT MESSAGE")
-    test_text_message(price, date_text)
+    print("STEP 3: SEND PHOTO TO BALE")
+    send_photo(price, date_text)
 
-    print("ALL TESTS COMPLETED")
+    print("ALL STEPS COMPLETED")
+
 
 if __name__ == "__main__":
     try:
