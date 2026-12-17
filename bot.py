@@ -17,15 +17,15 @@ CHANNEL = "@ZarAraOnlineGoldGallery"
 SOURCE_URL = "https://babazar.ir/"
 
 WIDTH, HEIGHT = 1080, 1350
-
 BLACK = (7, 6, 5)
 GOLD = (244, 190, 65)
-
+WHITE = (255, 245, 220)
 
 def rtl(text):
-    reshaped = arabic_reshaper.reshape(str(text))
-    return get_display(reshaped, base_dir="R")
-
+    return get_display(
+        arabic_reshaper.reshape(str(text)),
+        base_dir="R"
+    )
 
 def get_font(size):
     paths = [
@@ -33,18 +33,22 @@ def get_font(size):
         "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
-
     for path in paths:
         if os.path.exists(path):
             return ImageFont.truetype(path, size)
-
     raise FileNotFoundError("Persian font not found")
 
-
 def persian_digits(value):
-    table = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
-    return str(value).translate(table)
+    return str(value).translate(
+        str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+    )
 
+def draw_center(draw, text, y, size, color):
+    font = get_font(size)
+    shaped = rtl(text)
+    box = draw.textbbox((0, 0), shaped, font=font)
+    x = (WIDTH - (box[2] - box[0])) // 2
+    draw.text((x, y), shaped, font=font, fill=color)
 
 def get_price():
     response = requests.get(
@@ -59,16 +63,14 @@ def get_price():
         response.text,
         re.I | re.S
     )
-
     if not card:
-        raise ValueError("GOLD18 not found")
+        raise ValueError("GOLD18 not found on Babazar")
 
     match = re.search(
         r'<span[^>]*>\s*([\d,]+)\s*</span>',
         card.group(0),
         re.I | re.S
     )
-
     if not match:
         raise ValueError("Gold price not found")
 
@@ -79,22 +81,6 @@ def get_price():
 
     return price
 
-
-def draw_center(draw, text, y, size, color):
-    font = get_font(size)
-    shaped = rtl(text)
-
-    box = draw.textbbox((0, 0), shaped, font=font)
-    x = (WIDTH - (box[2] - box[0])) // 2
-
-    draw.text(
-        (x, y),
-        shaped,
-        font=font,
-        fill=color
-    )
-
-
 def create_poster(price):
     if not os.path.exists("poster_background.png"):
         raise FileNotFoundError(
@@ -102,39 +88,64 @@ def create_poster(price):
         )
 
     img = Image.open("poster_background.png").convert("RGB")
-    img = img.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
+    img = img.resize(
+        (WIDTH, HEIGHT),
+        Image.Resampling.LANCZOS
+    )
 
     draw = ImageDraw.Draw(img)
 
-    # پاک کردن نوشته‌های قبلی داخل کادر قیمت
-    draw.rounded_rectangle(
-        (112, 858, 968, 1055),
-        radius=28,
-        fill=BLACK
+    # Brand and tagline
+    draw_center(
+        draw,
+        "گالری طلای آنلاین زرآرا",
+        105,
+         fifty := 50,
+        GOLD
+    )
+    draw_center(
+        draw,
+        "زیبایی، درخشش و اصالت",
+        180,
+         thirty := 30,
+        WHITE
     )
 
-    # قیمت جدید
+    # Gold price headings
+    draw_center(
+        draw,
+        "قیمت روز طلا",
+        510,
+        45,
+        GOLD
+    )
+    draw_center(
+        draw,
+        "طلای ۱۸ عیار",
+        590,
+        38,
+        WHITE
+    )
+
+    # Live price
     price_text = persian_digits(f"{price:,}")
     draw_center(
         draw,
         price_text,
-        895,
-        78,
+        760,
+        82,
         GOLD
     )
-
-    # واحد پول، جدا و خوانا
     draw_center(
         draw,
         "تومان",
-        990,
-        43,
+        880,
+        42,
         GOLD
     )
 
-    # تاریخ شمسی روز جاری در تهران
+    # Persian date
     now = datetime.now(ZoneInfo("Asia/Tehran"))
-
     jalali = jdatetime.date.fromgregorian(
         year=now.year,
         month=now.month,
@@ -147,27 +158,25 @@ def create_poster(price):
         f"{persian_digits(f'{jalali.day:02d}')}"
     )
 
-    # پاک کردن تاریخ قدیمی داخل کادر تاریخ
-    draw.rounded_rectangle(
-        (325, 1150, 755, 1218),
-        radius=30,
-        fill=BLACK,
-        outline=GOLD,
-        width=3
-    )
-
     draw_center(
         draw,
         date_text,
         1165,
-        35,
+        36,
         GOLD
     )
 
+    # Footer
+    draw_center(
+        draw,
+        "زرآرا | انتخابی از جنس درخشش",
+        1260,
+        27,
+        WHITE
+    )
+
     img.save("zarara_poster.jpg", quality=95)
-
     return date_text
-
 
 def send_photo(date_text):
     if not BOT_TOKEN:
@@ -178,7 +187,10 @@ def send_photo(date_text):
     with open("zarara_poster.jpg", "rb") as photo:
         response = requests.post(
             url,
-            data={"chat_id": CHANNEL},
+            data={
+                "chat_id": CHANNEL,
+                "caption": f"قیمت روز طلای ۱۸ عیار | {date_text}"
+            },
             files={
                 "photo": (
                     "zarara_poster.jpg",
@@ -195,15 +207,12 @@ def send_photo(date_text):
     response.raise_for_status()
 
     result = response.json()
-
     if result.get("ok") is False:
         raise RuntimeError(
             result.get("description", "Photo sending failed")
         )
 
     print("PHOTO SENT SUCCESSFULLY")
-    print("DATE:", date_text)
-
 
 def main():
     print("STEP 1: GET PRICE")
@@ -217,7 +226,6 @@ def main():
     send_photo(date_text)
 
     print("ALL STEPS COMPLETED")
-
 
 if __name__ == "__main__":
     try:
