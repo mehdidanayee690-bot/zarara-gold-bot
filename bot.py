@@ -14,34 +14,47 @@ BOT_TOKEN = os.environ.get("BALE_BOT_TOKEN")
 CHANNEL = "@ZarAraOnlineGoldGallery"
 SOURCE_URL = "https://babazar.ir/"
 
-WIDTH = 1080
-HEIGHT = 1350
+WIDTH, HEIGHT = 1080, 1350
 
 GOLD = (244, 190, 85)
 LIGHT_GOLD = (255, 225, 160)
 WHITE = (255, 248, 230)
 
-FONT_PATHS = [
-    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-    "/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf",
+BOLD_FONTS = [
+    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
 ]
 
-def get_font(size):
-    for path in FONT_PATHS:
+REGULAR_FONTS = [
+    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+]
+
+def get_font(size, bold=True):
+    paths = BOLD_FONTS if bold else REGULAR_FONTS
+
+    for path in paths:
         if os.path.exists(path):
             return ImageFont.truetype(
                 path,
                 size,
                 layout_engine=ImageFont.Layout.RAQM
             )
+
+    # Fallback to regular font with thicker stroke
+    for path in REGULAR_FONTS:
+        if os.path.exists(path):
+            return ImageFont.truetype(
+                path,
+                size,
+                layout_engine=ImageFont.Layout.RAQM
+            )
+
     raise FileNotFoundError("Persian font not found")
 
 def check_font_support():
     if not features.check("raqm"):
-        raise RuntimeError(
-            "Persian text rendering support is unavailable"
-        )
+        raise RuntimeError("Persian text rendering support unavailable")
 
 def fa_digits(value):
     return str(value).translate(
@@ -61,7 +74,7 @@ def draw_center_fit(
     size = initial_size
 
     while size >= 18:
-        font = get_font(size)
+        font = get_font(size, bold=True)
 
         box = draw.textbbox(
             (0, 0),
@@ -71,9 +84,7 @@ def draw_center_fit(
             language="fa"
         )
 
-        text_width = box[2] - box[0]
-
-        if text_width <= max_width:
+        if box[2] - box[0] <= max_width:
             break
 
         size -= 2
@@ -81,11 +92,13 @@ def draw_center_fit(
     draw.text(
         (center_x, center_y),
         str(text),
-        font=get_font(size),
+        font=get_font(size, bold=True),
         fill=color,
         anchor="mm",
         direction=direction,
-        language="fa"
+        language="fa",
+        stroke_width=1,
+        stroke_fill=color
     )
 
 def get_price():
@@ -131,18 +144,40 @@ def get_persian_date():
     )
 
     return (
-        f"{fa_digits(jalali.year)}-"
-        f"{fa_digits(f'{jalali.month:02d}')}-"
-        f"{fa_digits(f'{jalali.day:02d}')}"
+        fa_digits(jalali.year),
+        fa_digits(f"{jalali.month:02d}"),
+        fa_digits(f"{jalali.day:02d}")
     )
+
+def draw_date(draw):
+    year, month, day = get_persian_date()
+
+    # Three separate date parts avoid unsupported separators
+    for value, x in [
+        (year, 445),
+        (month, 540),
+        (day, 635)
+    ]:
+        draw_center_fit(
+            draw,
+            value,
+            x,
+            1115,
+            85,
+            38,
+            LIGHT_GOLD,
+            direction="ltr"
+        )
+
+    # Gold dot separators
+    draw.ellipse((493, 1111, 501, 1119), fill=GOLD)
+    draw.ellipse((587, 1111, 595, 1119), fill=GOLD)
 
 def create_poster(price):
     check_font_support()
 
     if not os.path.exists("poster_background.png"):
-        raise FileNotFoundError(
-            "poster_background.png is missing from repository"
-        )
+        raise FileNotFoundError("poster_background.png not found")
 
     img = Image.open("poster_background.png").convert("RGB")
     img = img.resize(
@@ -152,85 +187,51 @@ def create_poster(price):
 
     draw = ImageDraw.Draw(img)
 
-    # Top plaque: brand name
+    # Brand plaque
     draw_center_fit(
         draw,
         "گالری طلای آنلاین زرآرا",
-        540,
-        315,
-        650,
-        43,
-        LIGHT_GOLD
+        540, 315, 650, 46, LIGHT_GOLD
     )
 
-    # Tagline in the empty area
+    # Tagline
     draw_center_fit(
         draw,
         "زیبایی، درخشش و اصالت",
-        540,
-        535,
-        700,
-        34,
-        WHITE
+        540, 535, 700, 37, WHITE
     )
 
     # Main price panel
     draw_center_fit(
         draw,
         "قیمت روز طلا",
-        540,
-        710,
-        760,
-        43,
-        LIGHT_GOLD
+        540, 710, 760, 48, LIGHT_GOLD
     )
 
     draw_center_fit(
         draw,
         "طلای ۱۸ عیار",
-        540,
-        770,
-        700,
-        34,
-        WHITE
+        540, 770, 700, 39, WHITE
     )
 
+    # Price
     price_text = fa_digits(f"{price:,}")
 
     draw_center_fit(
         draw,
         price_text,
-        540,
-        860,
-        760,
-        76,
-        LIGHT_GOLD,
+        540, 860, 760, 82, LIGHT_GOLD,
         direction="ltr"
     )
 
     draw_center_fit(
         draw,
         "تومان",
-        540,
-        925,
-        500,
-        34,
-        GOLD
+        540, 925, 500, 39, GOLD
     )
 
-    # Date in the lower capsule
-    date_text = get_persian_date()
-
-    draw_center_fit(
-        draw,
-        date_text,
-        540,
-        1115,
-        420,
-        34,
-        LIGHT_GOLD,
-        direction="ltr"
-    )
+    # Date
+    draw_date(draw)
 
     img.save(
         "zarara_poster.jpg",
@@ -240,7 +241,6 @@ def create_poster(price):
 
     print("POSTER CREATED")
     print("PRICE:", price)
-    print("DATE:", date_text)
 
 def send_photo():
     if not BOT_TOKEN:
@@ -270,9 +270,7 @@ def send_photo():
     result = response.json()
 
     if result.get("ok") is False:
-        raise RuntimeError(
-            result.get("description", "Photo sending failed")
-        )
+        raise RuntimeError(result.get("description", "Send failed"))
 
     print("PHOTO SENT SUCCESSFULLY")
 
