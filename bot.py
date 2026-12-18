@@ -35,31 +35,26 @@ def get_font(size):
                 size,
                 layout_engine=ImageFont.Layout.RAQM
             )
-
     raise FileNotFoundError("Persian font not found")
 
 def check_persian_support():
     if not features.check("raqm"):
-        raise RuntimeError(
-            "Pillow RAQM is unavailable. "
-            "Persian text rendering cannot continue."
-        )
+        raise RuntimeError("Pillow RAQM is unavailable")
 
 def fa_digits(value):
     return str(value).translate(
         str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
     )
 
-def centered(draw, text, y, size, color):
+def centered(draw, text, y, size, color, direction="rtl"):
     f = get_font(size)
-
     draw.text(
         (W // 2, y),
         str(text),
         font=f,
         fill=color,
         anchor="mm",
-        direction="rtl",
+        direction=direction,
         language="fa",
         align="center"
     )
@@ -79,7 +74,7 @@ def get_price():
     )
 
     if not card:
-        raise ValueError("GOLD18 not found on Babazar")
+        raise ValueError("GOLD18 not found")
 
     match = re.search(
         r'<span[^>]*>\s*([\d,]+)\s*</span>',
@@ -103,7 +98,7 @@ def create_poster(price):
     img = Image.new("RGB", (W, H), BLACK)
     draw = ImageDraw.Draw(img)
 
-    # Background gradient
+    # Background
     for y in range(H):
         shade = int(8 + 8 * y / H)
         draw.line(
@@ -111,7 +106,7 @@ def create_poster(price):
             fill=(shade, shade - 1, shade - 3)
         )
 
-    # Double gold frame
+    # Double frame
     draw.rounded_rectangle(
         (35, 35, W - 35, H - 35),
         radius=35,
@@ -216,8 +211,8 @@ def create_poster(price):
     )
 
     date_text = (
-        f"{fa_digits(jalali.year)}/"
-        f"{fa_digits(f'{jalali.month:02d}')}/"
+        f"{fa_digits(jalali.year)}-"
+        f"{fa_digits(f'{jalali.month:02d}')}-"
         f"{fa_digits(f'{jalali.day:02d}')}"
     )
 
@@ -228,18 +223,20 @@ def create_poster(price):
         width=3
     )
 
+    # Date is rendered LTR to preserve digit order
     centered(
         draw,
         date_text,
         1098,
         38,
-        LIGHT_GOLD
+        LIGHT_GOLD,
+        direction="ltr"
     )
 
-    # Footer
+    # Footer without unsupported pipe symbol
     centered(
         draw,
-        "زرآرا | انتخابی از جنس درخشش",
+        "زرآرا، انتخابی از جنس درخشش",
         1230,
         32,
         WHITE
@@ -252,7 +249,6 @@ def create_poster(price):
     )
 
     print("POSTER CREATED")
-    return date_text
 
 def send_photo():
     if not BOT_TOKEN:
@@ -289,10 +285,10 @@ def send_photo():
     print("PHOTO SENT SUCCESSFULLY")
 
 def main():
-    print("STEP 1: CHECK PERSIAN FONT")
+    print("STEP 1: CHECK FONT")
     check_persian_support()
 
-    print("STEP 2: GET GOLD PRICE")
+    print("STEP 2: GET PRICE")
     price = get_price()
     print("GOLD18:", f"{price:,}")
 
