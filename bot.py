@@ -30,6 +30,13 @@ REGULAR_FONTS = [
     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
 ]
 
+MONTHS = [
+    "فروردین", "اردیبهشت", "خرداد",
+    "تیر", "مرداد", "شهریور",
+    "مهر", "آبان", "آذر",
+    "دی", "بهمن", "اسفند"
+]
+
 def get_font(size, bold=True):
     paths = BOLD_FONTS if bold else REGULAR_FONTS
 
@@ -142,72 +149,11 @@ def get_persian_date():
         day=now.day
     )
 
-    return [
-        fa_digits(jalali.year),
-        fa_digits(f"{jalali.month:02d}"),
-        fa_digits(f"{jalali.day:02d}")
-    ]
+    day = fa_digits(jalali.day)
+    year = fa_digits(jalali.year)
+    month_name = MONTHS[jalali.month - 1]
 
-def draw_date(draw):
-    parts = get_persian_date()
-    font = get_font(37, bold=True)
-
-    # Measure each date part
-    widths = []
-
-    for part in parts:
-        box = draw.textbbox(
-            (0, 0),
-            part,
-            font=font,
-            direction="ltr",
-            language="fa"
-        )
-        widths.append(box[2] - box[0])
-
-    # Equal gaps around separators
-    gap = 22
-    dot_width = 8
-
-    total_width = sum(widths) + 2 * gap + 2 * dot_width
-    x = (WIDTH - total_width) // 2
-
-    center_y = 1115
-
-    # Year, month and day in a centered row
-    for index, part in enumerate(parts):
-        part_width = widths[index]
-
-        draw.text(
-            (x + part_width / 2, center_y),
-            part,
-            font=font,
-            fill=LIGHT_GOLD,
-            anchor="mm",
-            direction="ltr",
-            language="fa",
-            stroke_width=1,
-            stroke_fill=LIGHT_GOLD
-        )
-
-        x += part_width
-
-        if index < 2:
-            x += gap
-            dot_y = center_y
-            dot_x = x + dot_width / 2
-
-            draw.ellipse(
-                (
-                    dot_x - 3,
-                    dot_y - 3,
-                    dot_x + 3,
-                    dot_y + 3
-                ),
-                fill=GOLD
-            )
-
-            x += dot_width + gap
+    return f"{day} {month_name} {year}"
 
 def create_poster(price):
     check_font_support()
@@ -250,7 +196,7 @@ def create_poster(price):
         540, 770, 700, 39, WHITE
     )
 
-    # Gold price
+    # Price
     price_text = fa_digits(f"{price:,}")
 
     draw_center_fit(
@@ -266,8 +212,15 @@ def create_poster(price):
         540, 925, 500, 39, GOLD
     )
 
-    # Date
-    draw_date(draw)
+    # Readable Persian date: day + month name + year
+    date_text = get_persian_date()
+
+    draw_center_fit(
+        draw,
+        date_text,
+        540, 1115, 460, 42, LIGHT_GOLD,
+        direction="rtl"
+    )
 
     img.save(
         "zarara_poster.jpg",
@@ -277,6 +230,7 @@ def create_poster(price):
 
     print("POSTER CREATED")
     print("PRICE:", price)
+    print("DATE:", date_text)
 
 def send_photo():
     if not BOT_TOKEN:
