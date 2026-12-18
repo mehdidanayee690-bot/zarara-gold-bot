@@ -41,7 +41,6 @@ def get_font(size, bold=True):
                 layout_engine=ImageFont.Layout.RAQM
             )
 
-    # Fallback to regular font with thicker stroke
     for path in REGULAR_FONTS:
         if os.path.exists(path):
             return ImageFont.truetype(
@@ -143,35 +142,72 @@ def get_persian_date():
         day=now.day
     )
 
-    return (
+    return [
         fa_digits(jalali.year),
         fa_digits(f"{jalali.month:02d}"),
         fa_digits(f"{jalali.day:02d}")
-    )
+    ]
 
 def draw_date(draw):
-    year, month, day = get_persian_date()
+    parts = get_persian_date()
+    font = get_font(37, bold=True)
 
-    # Three separate date parts avoid unsupported separators
-    for value, x in [
-        (year, 445),
-        (month, 540),
-        (day, 635)
-    ]:
-        draw_center_fit(
-            draw,
-            value,
-            x,
-            1115,
-            85,
-            38,
-            LIGHT_GOLD,
-            direction="ltr"
+    # Measure each date part
+    widths = []
+
+    for part in parts:
+        box = draw.textbbox(
+            (0, 0),
+            part,
+            font=font,
+            direction="ltr",
+            language="fa"
+        )
+        widths.append(box[2] - box[0])
+
+    # Equal gaps around separators
+    gap = 22
+    dot_width = 8
+
+    total_width = sum(widths) + 2 * gap + 2 * dot_width
+    x = (WIDTH - total_width) // 2
+
+    center_y = 1115
+
+    # Year, month and day in a centered row
+    for index, part in enumerate(parts):
+        part_width = widths[index]
+
+        draw.text(
+            (x + part_width / 2, center_y),
+            part,
+            font=font,
+            fill=LIGHT_GOLD,
+            anchor="mm",
+            direction="ltr",
+            language="fa",
+            stroke_width=1,
+            stroke_fill=LIGHT_GOLD
         )
 
-    # Gold dot separators
-    draw.ellipse((493, 1111, 501, 1119), fill=GOLD)
-    draw.ellipse((587, 1111, 595, 1119), fill=GOLD)
+        x += part_width
+
+        if index < 2:
+            x += gap
+            dot_y = center_y
+            dot_x = x + dot_width / 2
+
+            draw.ellipse(
+                (
+                    dot_x - 3,
+                    dot_y - 3,
+                    dot_x + 3,
+                    dot_y + 3
+                ),
+                fill=GOLD
+            )
+
+            x += dot_width + gap
 
 def create_poster(price):
     check_font_support()
@@ -187,7 +223,7 @@ def create_poster(price):
 
     draw = ImageDraw.Draw(img)
 
-    # Brand plaque
+    # Brand
     draw_center_fit(
         draw,
         "گالری طلای آنلاین زرآرا",
@@ -201,7 +237,7 @@ def create_poster(price):
         540, 535, 700, 37, WHITE
     )
 
-    # Main price panel
+    # Price title
     draw_center_fit(
         draw,
         "قیمت روز طلا",
@@ -214,7 +250,7 @@ def create_poster(price):
         540, 770, 700, 39, WHITE
     )
 
-    # Price
+    # Gold price
     price_text = fa_digits(f"{price:,}")
 
     draw_center_fit(
@@ -270,7 +306,9 @@ def send_photo():
     result = response.json()
 
     if result.get("ok") is False:
-        raise RuntimeError(result.get("description", "Send failed"))
+        raise RuntimeError(
+            result.get("description", "Send failed")
+        )
 
     print("PHOTO SENT SUCCESSFULLY")
 
