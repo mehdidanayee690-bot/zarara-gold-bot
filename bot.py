@@ -14,17 +14,17 @@ BOT_TOKEN = os.environ.get("BALE_BOT_TOKEN")
 CHANNEL = "@ZarAraOnlineGoldGallery"
 SOURCE_URL = "https://babazar.ir/"
 
-W, H = 1080, 1350
+WIDTH = 1080
+HEIGHT = 1350
 
-BLACK = (8, 8, 8)
-DARK = (19, 16, 11)
-GOLD = (224, 177, 83)
-LIGHT_GOLD = (255, 224, 155)
+GOLD = (244, 190, 85)
+LIGHT_GOLD = (255, 225, 160)
 WHITE = (255, 248, 230)
 
 FONT_PATHS = [
     "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoKufiArabic-Regular.ttf",
 ]
 
 def get_font(size):
@@ -37,26 +37,55 @@ def get_font(size):
             )
     raise FileNotFoundError("Persian font not found")
 
-def check_persian_support():
+def check_font_support():
     if not features.check("raqm"):
-        raise RuntimeError("Pillow RAQM is unavailable")
+        raise RuntimeError(
+            "Persian text rendering support is unavailable"
+        )
 
 def fa_digits(value):
     return str(value).translate(
         str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
     )
 
-def centered(draw, text, y, size, color, direction="rtl"):
-    f = get_font(size)
+def draw_center_fit(
+    draw,
+    text,
+    center_x,
+    center_y,
+    max_width,
+    initial_size,
+    color,
+    direction="rtl"
+):
+    size = initial_size
+
+    while size >= 18:
+        font = get_font(size)
+
+        box = draw.textbbox(
+            (0, 0),
+            str(text),
+            font=font,
+            direction=direction,
+            language="fa"
+        )
+
+        text_width = box[2] - box[0]
+
+        if text_width <= max_width:
+            break
+
+        size -= 2
+
     draw.text(
-        (W // 2, y),
+        (center_x, center_y),
         str(text),
-        font=f,
+        font=get_font(size),
         fill=color,
         anchor="mm",
         direction=direction,
-        language="fa",
-        align="center"
+        language="fa"
     )
 
 def get_price():
@@ -74,7 +103,7 @@ def get_price():
     )
 
     if not card:
-        raise ValueError("GOLD18 not found")
+        raise ValueError("GOLD18 not found on Babazar")
 
     match = re.search(
         r'<span[^>]*>\s*([\d,]+)\s*</span>',
@@ -92,116 +121,7 @@ def get_price():
 
     return price
 
-def create_poster(price):
-    check_persian_support()
-
-    img = Image.new("RGB", (W, H), BLACK)
-    draw = ImageDraw.Draw(img)
-
-    # Background
-    for y in range(H):
-        shade = int(8 + 8 * y / H)
-        draw.line(
-            (0, y, W, y),
-            fill=(shade, shade - 1, shade - 3)
-        )
-
-    # Double frame
-    draw.rounded_rectangle(
-        (35, 35, W - 35, H - 35),
-        radius=35,
-        outline=GOLD,
-        width=4
-    )
-
-    draw.rounded_rectangle(
-        (52, 52, W - 52, H - 52),
-        radius=28,
-        outline=(105, 78, 35),
-        width=2
-    )
-
-    # Decorative corners
-    for x, y in [
-        (90, 95),
-        (990, 95),
-        (90, 1250),
-        (990, 1250)
-    ]:
-        draw.ellipse(
-            (x - 9, y - 9, x + 9, y + 9),
-            fill=GOLD
-        )
-
-    # Brand
-    centered(
-        draw,
-        "گالری طلای آنلاین زرآرا",
-        175,
-        58,
-        LIGHT_GOLD
-    )
-
-    centered(
-        draw,
-        "زیبایی، درخشش و اصالت",
-        255,
-        34,
-        WHITE
-    )
-
-    draw.line(
-        (250, 315, 830, 315),
-        fill=GOLD,
-        width=3
-    )
-
-    # Heading
-    centered(
-        draw,
-        "قیمت روز طلا",
-        430,
-        58,
-        LIGHT_GOLD
-    )
-
-    centered(
-        draw,
-        "طلای ۱۸ عیار",
-        520,
-        43,
-        WHITE
-    )
-
-    # Price frame
-    draw.rounded_rectangle(
-        (115, 625, 965, 950),
-        radius=35,
-        fill=DARK,
-        outline=GOLD,
-        width=4
-    )
-
-    # Price
-    price_text = fa_digits(f"{price:,}")
-
-    centered(
-        draw,
-        price_text,
-        755,
-        82,
-        LIGHT_GOLD
-    )
-
-    centered(
-        draw,
-        "تومان",
-        870,
-        46,
-        GOLD
-    )
-
-    # Persian date
+def get_persian_date():
     now = datetime.now(ZoneInfo("Asia/Tehran"))
 
     jalali = jdatetime.date.fromgregorian(
@@ -210,36 +130,106 @@ def create_poster(price):
         day=now.day
     )
 
-    date_text = (
+    return (
         f"{fa_digits(jalali.year)}-"
         f"{fa_digits(f'{jalali.month:02d}')}-"
         f"{fa_digits(f'{jalali.day:02d}')}"
     )
 
-    draw.rounded_rectangle(
-        (310, 1050, 770, 1145),
-        radius=30,
-        outline=GOLD,
-        width=3
+def create_poster(price):
+    check_font_support()
+
+    if not os.path.exists("poster_background.png"):
+        raise FileNotFoundError(
+            "poster_background.png is missing from repository"
+        )
+
+    img = Image.open("poster_background.png").convert("RGB")
+    img = img.resize(
+        (WIDTH, HEIGHT),
+        Image.Resampling.LANCZOS
     )
 
-    # Date is rendered LTR to preserve digit order
-    centered(
+    draw = ImageDraw.Draw(img)
+
+    # Top plaque: brand name
+    draw_center_fit(
         draw,
-        date_text,
-        1098,
-        38,
+        "گالری طلای آنلاین زرآرا",
+        540,
+        315,
+        650,
+        43,
+        LIGHT_GOLD
+    )
+
+    # Tagline in the empty area
+    draw_center_fit(
+        draw,
+        "زیبایی، درخشش و اصالت",
+        540,
+        535,
+        700,
+        34,
+        WHITE
+    )
+
+    # Main price panel
+    draw_center_fit(
+        draw,
+        "قیمت روز طلا",
+        540,
+        710,
+        760,
+        43,
+        LIGHT_GOLD
+    )
+
+    draw_center_fit(
+        draw,
+        "طلای ۱۸ عیار",
+        540,
+        770,
+        700,
+        34,
+        WHITE
+    )
+
+    price_text = fa_digits(f"{price:,}")
+
+    draw_center_fit(
+        draw,
+        price_text,
+        540,
+        860,
+        760,
+        76,
         LIGHT_GOLD,
         direction="ltr"
     )
 
-    # Footer without unsupported pipe symbol
-    centered(
+    draw_center_fit(
         draw,
-        "زرآرا، انتخابی از جنس درخشش",
-        1230,
-        32,
-        WHITE
+        "تومان",
+        540,
+        925,
+        500,
+        34,
+        GOLD
+    )
+
+    # Date in the lower capsule
+    date_text = get_persian_date()
+
+    draw_center_fit(
+        draw,
+        date_text,
+        540,
+        1115,
+        420,
+        34,
+        LIGHT_GOLD,
+        direction="ltr"
     )
 
     img.save(
@@ -249,6 +239,8 @@ def create_poster(price):
     )
 
     print("POSTER CREATED")
+    print("PRICE:", price)
+    print("DATE:", date_text)
 
 def send_photo():
     if not BOT_TOKEN:
@@ -285,10 +277,10 @@ def send_photo():
     print("PHOTO SENT SUCCESSFULLY")
 
 def main():
-    print("STEP 1: CHECK FONT")
-    check_persian_support()
+    print("STEP 1: CHECK FONTS")
+    check_font_support()
 
-    print("STEP 2: GET PRICE")
+    print("STEP 2: GET GOLD PRICE")
     price = get_price()
     print("GOLD18:", f"{price:,}")
 
