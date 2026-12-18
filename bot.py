@@ -1,4 +1,3 @@
-
 import os
 import re
 import sys
@@ -12,15 +11,12 @@ from PIL import Image, ImageDraw, ImageFont
 import arabic_reshaper
 from bidi.algorithm import get_display
 
-
 BOT_TOKEN = os.environ.get("BALE_BOT_TOKEN")
 CHANNEL = "@ZarAraOnlineGoldGallery"
 SOURCE_URL = "https://babazar.ir/"
 
-WIDTH = 1080
-HEIGHT = 1350
-
-GOLD = (255, 220, 150)
+WIDTH, HEIGHT = 1080, 1350
+GOLD = (255, 215, 150)
 WHITE = (255, 250, 240)
 
 
@@ -31,10 +27,16 @@ def rtl(text):
     )
 
 
-def get_font(size):
-    paths = [
-        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
+def get_font(size, bold=True):
+    paths = []
+
+    if bold:
+        paths += [
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
+        ]
+
+    paths += [
         "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
         "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
     ]
@@ -86,33 +88,33 @@ def get_price():
     return price
 
 
-def draw_persian_center(draw, text, y, size, color):
+def draw_persian_center(draw, text, y, size, color=GOLD):
     font = get_font(size)
     shaped = rtl(text)
-
     draw.text(
         (WIDTH // 2, y),
         shaped,
         font=font,
         fill=color,
-        anchor="mm",
-        stroke_width=1,
-        stroke_fill=color
+        anchor="mm"
     )
 
 
-def draw_number_center(draw, text, x, y, size, color):
-    font = get_font(size)
+def draw_date(draw, date_text):
+    # تاریخ فقط با فونت لاتین استاندارد رسم می‌شود
+    font_path = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
-    # اعداد بدون تغییر ترتیب و بدون پردازش راست‌به‌چپ
+    if not os.path.exists(font_path):
+        raise FileNotFoundError("Date font not found")
+
+    font = ImageFont.truetype(font_path, 38)
+
     draw.text(
-        (x, y),
-        text,
+        (WIDTH // 2, 1120),
+        date_text,
         font=font,
-        fill=color,
-        anchor="mm",
-        stroke_width=1,
-        stroke_fill=color
+        fill=GOLD,
+        anchor="mm"
     )
 
 
@@ -121,66 +123,37 @@ def create_poster(price):
         raise FileNotFoundError("poster_background.png not found")
 
     img = Image.open("poster_background.png").convert("RGB")
-    img = img.resize(
-        (WIDTH, HEIGHT),
-        Image.Resampling.LANCZOS
-    )
+    img = img.resize((WIDTH, HEIGHT), Image.Resampling.LANCZOS)
 
     draw = ImageDraw.Draw(img)
 
-    # عنوان داخل پلاک بالای پوستر
+    # عنوان برند
     draw_persian_center(
-        draw,
-        "گالری طلای آنلاین زرآرا",
-        320,
-        46,
-        GOLD
+        draw, "گالری طلای آنلاین زرآرا", 320, 43
     )
 
     # شعار
     draw_persian_center(
-        draw,
-        "زیبایی، درخشش و اصالت",
-        550,
-        39,
-        WHITE
+        draw, "زیبایی، درخشش و اصالت", 550, 38, WHITE
     )
 
-    # عنوان قیمت داخل قاب اصلی
+    # عنوان قیمت
     draw_persian_center(
-        draw,
-        "قیمت روز طلا",
-        710,
-        47,
-        GOLD
+        draw, "قیمت روز طلا", 710, 47
     )
 
     draw_persian_center(
-        draw,
-        "طلای ۱۸ عیار",
-        780,
-        43,
-        WHITE
+        draw, "طلای ۱۸ عیار", 785, 40, WHITE
     )
 
-    # قیمت؛ فقط متن روی تصویر قرار می‌گیرد
+    # قیمت
     price_text = persian_digits(f"{price:,}")
-
-    draw_number_center(
-        draw,
-        price_text,
-        540,
-        865,
-        76,
-        GOLD
+    draw_persian_center(
+        draw, price_text, 880, 76
     )
 
     draw_persian_center(
-        draw,
-        "تومان",
-        935,
-        42,
-        GOLD
+        draw, "تومان", 950, 38
     )
 
     # تاریخ شمسی
@@ -192,35 +165,21 @@ def create_poster(price):
         day=now.day
     )
 
-    day = persian_digits(f"{jalali.day:02d}")
-    month = persian_digits(f"{jalali.month:02d}")
-    year = persian_digits(str(jalali.year))
-
-    # تاریخ به سه قسمت مستقل رسم می‌شود:
-    # روز / ماه / سال
-    # از راست به چپ؛ بدون پردازش حروف فارسی
-
-    date_y = 1115
-
-    draw_number_center(draw, day, 650, date_y, 39, GOLD)
-    draw_number_center(draw, "/", 595, date_y, 35, GOLD)
-    draw_number_center(draw, month, 540, date_y, 39, GOLD)
-    draw_number_center(draw, "/", 485, date_y, 35, GOLD)
-    draw_number_center(draw, year, 420, date_y, 39, GOLD)
-
-    img.save(
-        "zarara_poster.jpg",
-        quality=95,
-        optimize=True
+    # اعداد انگلیسی برای جلوگیری از خرابی فونت تاریخ
+    date_text = (
+        f"{jalali.year:04d}/"
+        f"{jalali.month:02d}/"
+        f"{jalali.day:02d}"
     )
 
-    print("GOLD PRICE:", price_text)
-    print("JALALI DATE:", f"{year}/{month}/{day}")
+    draw_date(draw, date_text)
 
-    return year, month, day
+    img.save("zarara_poster.jpg", quality=95)
+
+    return date_text
 
 
-def send_photo():
+def send_photo(date_text):
     if not BOT_TOKEN:
         raise ValueError("BALE_BOT_TOKEN is missing")
 
@@ -253,17 +212,19 @@ def send_photo():
         )
 
     print("PHOTO SENT SUCCESSFULLY")
+    print("DATE:", date_text)
 
 
 def main():
-    print("STEP 1: GET GOLD PRICE")
+    print("STEP 1: GET PRICE")
     price = get_price()
+    print("GOLD18:", f"{price:,}")
 
     print("STEP 2: CREATE POSTER")
-    create_poster(price)
+    date_text = create_poster(price)
 
     print("STEP 3: SEND PHOTO")
-    send_photo()
+    send_photo(date_text)
 
     print("ALL STEPS COMPLETED")
 
