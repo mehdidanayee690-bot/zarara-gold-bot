@@ -8,7 +8,10 @@ import jdatetime
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from PIL import Image, ImageDraw, ImageFont, features
+from PIL import Image, ImageDraw, ImageFont
+import arabic_reshaper
+from bidi.algorithm import get_display
+
 
 BOT_TOKEN = os.environ.get("BALE_BOT_TOKEN")
 CHANNEL = "@ZarAraOnlineGoldGallery"
@@ -16,91 +19,44 @@ SOURCE_URL = "https://babazar.ir/"
 
 WIDTH, HEIGHT = 1080, 1350
 
-GOLD = (244, 190, 85)
-LIGHT_GOLD = (255, 225, 160)
-WHITE = (255, 248, 230)
-DATE_BACKGROUND = (19, 11, 7)
+GOLD = (255, 215, 130)
+WHITE = (255, 250, 235)
+DARK = (22, 13, 7)
 
-MONTHS = [
-    "فروردین", "اردیبهشت", "خرداد",
-    "تیر", "مرداد", "شهریور",
-    "مهر", "آبان", "آذر",
-    "دی", "بهمن", "اسفند"
-]
 
-FONT_BOLD = [
-    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
-]
-
-FONT_REGULAR = [
-    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-]
+def rtl(text):
+    return get_display(
+        arabic_reshaper.reshape(str(text)),
+        base_dir="R"
+    )
 
 
 def get_font(size, bold=True):
-    paths = FONT_BOLD if bold else FONT_REGULAR
+    paths = []
+
+    if bold:
+        paths.extend([
+            "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf",
+        ])
+
+    paths.extend([
+        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ])
 
     for path in paths:
         if os.path.exists(path):
-            return ImageFont.truetype(
-                path,
-                size,
-                layout_engine=ImageFont.Layout.RAQM
-            )
-
-    for path in FONT_REGULAR:
-        if os.path.exists(path):
-            return ImageFont.truetype(
-                path,
-                size,
-                layout_engine=ImageFont.Layout.RAQM
-            )
+            return ImageFont.truetype(path, size)
 
     raise FileNotFoundError("Persian font not found")
 
 
-def fa_digits(value):
+def persian_digits(value):
     return str(value).translate(
         str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
     )
-
-
-def draw_center(draw, text, y, size, color):
-    font = get_font(size)
-
-    draw.text(
-        (WIDTH // 2, y),
-        str(text),
-        font=font,
-        fill=color,
-        anchor="mm",
-        direction="rtl",
-        language="fa",
-        stroke_width=1,
-        stroke_fill=color
-    )
-
-
-def get_tehran_date():
-    # دریافت تاریخ واقعی با منطقه زمانی تهران
-    now = datetime.now(ZoneInfo("Asia/Tehran"))
-
-    jalali = jdatetime.date.fromgregorian(
-        year=now.year,
-        month=now.month,
-        day=now.day
-    )
-
-    day = fa_digits(jalali.day)
-    month = MONTHS[jalali.month - 1]
-    year = fa_digits(jalali.year)
-
-    print("TEHRAN GREGORIAN DATE:", now.strftime("%Y-%m-%d %H:%M:%S"))
-    print("TEHRAN JALALI DATE:", day, month, year)
-
-    return day, month, year
 
 
 def get_price():
@@ -118,7 +74,7 @@ def get_price():
     )
 
     if not card:
-        raise ValueError("GOLD18 not found on Babazar")
+        raise ValueError("GOLD18 not found")
 
     match = re.search(
         r'<span[^>]*>\s*([\d,]+)\s*</span>',
@@ -137,63 +93,46 @@ def get_price():
     return price
 
 
-def draw_date(draw):
-    day, month, year = get_tehran_date()
+def draw_center(draw, text, y, size, color):
+    font = get_font(size)
+    shaped = rtl(text)
 
-    # پاک کردن تاریخ ثابت موجود در تصویر پس‌زمینه
-    # بدون پوشاندن قاب طلایی
-    draw.rounded_rectangle(
-        (335, 1080, 745, 1150),
-        radius=24,
-        fill=DATE_BACKGROUND
+    box = draw.textbbox((0, 0), shaped, font=font)
+    x = (WIDTH - (box[2] - box[0])) // 2
+
+    draw.text(
+        (x, y),
+        shaped,
+        font=font,
+        fill=color,
+        stroke_width=1,
+        stroke_fill=color
     )
 
-    font = get_font(38, bold=True)
 
-    # سال در سمت چپ
-    draw.text(
-        (420, 1115),
-        year,
-        font=font,
-        fill=LIGHT_GOLD,
-        anchor="mm",
-        direction="ltr",
-        stroke_width=1,
-        stroke_fill=LIGHT_GOLD
-    )
+def draw_date_part(draw, text, x, y, size, color, is_rtl=False):
+    font = get_font(size)
 
-    # نام ماه در مرکز
-    draw.text(
-        (540, 1115),
-        month,
-        font=font,
-        fill=LIGHT_GOLD,
-        anchor="mm",
-        direction="rtl",
-        language="fa",
-        stroke_width=1,
-        stroke_fill=LIGHT_GOLD
-    )
+    # اعداد را بدون تغییر ترتیب رسم می‌کنیم.
+    # فقط نام ماه به شکل راست‌به‌چپ پردازش می‌شود.
+    rendered = rtl(text) if is_rtl else text
 
-    # روز در سمت راست
     draw.text(
-        (660, 1115),
-        day,
+        (x, y),
+        rendered,
         font=font,
-        fill=LIGHT_GOLD,
+        fill=color,
         anchor="mm",
-        direction="ltr",
         stroke_width=1,
-        stroke_fill=LIGHT_GOLD
+        stroke_fill=color
     )
 
 
 def create_poster(price):
-    if not features.check("raqm"):
-        raise RuntimeError("Persian text rendering support unavailable")
-
     if not os.path.exists("poster_background.png"):
-        raise FileNotFoundError("poster_background.png not found")
+        raise FileNotFoundError(
+            "poster_background.png not found"
+        )
 
     img = Image.open("poster_background.png").convert("RGB")
     img = img.resize(
@@ -203,70 +142,92 @@ def create_poster(price):
 
     draw = ImageDraw.Draw(img)
 
-    # عنوان برند
-    draw_center(
-        draw,
-        "گالری طلای آنلاین زرآرا",
-        315,
-        46,
-        LIGHT_GOLD
+    # قیمت روز
+    draw.rounded_rectangle(
+        (112, 858, 968, 1055),
+        radius=28,
+        fill=(24, 15, 8)
     )
 
-    # شعار
-    draw_center(
-        draw,
-        "زیبایی، درخشش و اصالت",
-        535,
-        37,
-        WHITE
-    )
-
-    # عنوان قیمت
-    draw_center(
-        draw,
-        "قیمت روز طلا",
-        710,
-        48,
-        LIGHT_GOLD
-    )
-
-    draw_center(
-        draw,
-        "طلای ۱۸ عیار",
-        770,
-        39,
-        WHITE
-    )
-
-    # قیمت
-    price_text = fa_digits(f"{price:,}")
+    price_text = persian_digits(f"{price:,}")
 
     draw_center(
         draw,
         price_text,
-        860,
-        82,
-        LIGHT_GOLD
+        895,
+        78,
+        GOLD
     )
 
     draw_center(
         draw,
         "تومان",
-        925,
-        39,
+        990,
+        43,
         GOLD
     )
 
-    # تاریخ پویا و مستقل از نوشته‌های پس‌زمینه
-    draw_date(draw)
+    # محاسبه تاریخ شمسی
+    now = datetime.now(ZoneInfo("Asia/Tehran"))
+
+    jalali = jdatetime.date.fromgregorian(
+        year=now.year,
+        month=now.month,
+        day=now.day
+    )
+
+    day_text = persian_digits(jalali.day)
+    month_text = jalali.strftime("%B")
+    year_text = persian_digits(jalali.year)
+
+    # پاک کردن نوشته قدیمی داخل کادر تاریخ،
+    # بدون پوشاندن قاب طلایی آن
+    draw.rounded_rectangle(
+        (330, 1080, 750, 1150),
+        radius=25,
+        fill=DARK
+    )
+
+    # رسم جداگانه سه بخش تاریخ:
+    # روز سمت راست، ماه وسط، سال سمت چپ
+    draw_date_part(
+        draw,
+        day_text,
+        650,
+        1115,
+        38,
+        GOLD
+    )
+
+    draw_date_part(
+        draw,
+        month_text,
+        540,
+        1115,
+        35,
+        GOLD,
+        is_rtl=True
+    )
+
+    draw_date_part(
+        draw,
+        year_text,
+        430,
+        1115,
+        38,
+        GOLD
+    )
 
     img.save(
         "zarara_poster.jpg",
-        "JPEG",
-        quality=96
+        quality=95,
+        optimize=True
     )
 
-    print("POSTER CREATED SUCCESSFULLY")
+    print("PRICE:", price_text)
+    print("JALALI DATE:", day_text, month_text, year_text)
+
+    return day_text, month_text, year_text
 
 
 def send_photo():
@@ -289,8 +250,8 @@ def send_photo():
             timeout=60
         )
 
-    print("BALE HTTP:", response.status_code)
-    print("BALE RESPONSE:", response.text[:1000])
+    print("Bale HTTP:", response.status_code)
+    print("Bale response:", response.text[:1500])
 
     response.raise_for_status()
 
@@ -305,9 +266,8 @@ def send_photo():
 
 
 def main():
-    print("STEP 1: GET GOLD PRICE")
+    print("STEP 1: GET PRICE")
     price = get_price()
-    print("GOLD18:", f"{price:,}")
 
     print("STEP 2: CREATE POSTER")
     create_poster(price)
