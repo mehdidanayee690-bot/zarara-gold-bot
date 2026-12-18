@@ -8,9 +8,7 @@ import jdatetime
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
-from PIL import Image, ImageDraw, ImageFont
-import arabic_reshaper
-from bidi.algorithm import get_display
+from PIL import Image, ImageDraw, ImageFont, features
 
 BOT_TOKEN = os.environ.get("BALE_BOT_TOKEN")
 CHANNEL = "@ZarAraOnlineGoldGallery"
@@ -24,81 +22,103 @@ GOLD = (224, 177, 83)
 LIGHT_GOLD = (255, 224, 155)
 WHITE = (255, 248, 230)
 
-def font(size):
-    paths = [
-        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
-        "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
-    ]
-    for path in paths:
+FONT_PATHS = [
+    "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+    "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+]
+
+def get_font(size):
+    for path in FONT_PATHS:
         if os.path.exists(path):
-            return ImageFont.truetype(path, size)
+            return ImageFont.truetype(
+                path,
+                size,
+                layout_engine=ImageFont.Layout.RAQM
+            )
+
     raise FileNotFoundError("Persian font not found")
 
-def fa(text):
-    return get_display(
-        arabic_reshaper.reshape(str(text)),
-        base_dir="R"
-    )
+def check_persian_support():
+    if not features.check("raqm"):
+        raise RuntimeError(
+            "Pillow RAQM is unavailable. "
+            "Persian text rendering cannot continue."
+        )
 
-def digits(value):
+def fa_digits(value):
     return str(value).translate(
         str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
     )
 
 def centered(draw, text, y, size, color):
-    f = font(size)
-    shaped = fa(text)
-    box = draw.textbbox((0, 0), shaped, font=f)
-    x = (W - (box[2] - box[0])) // 2
-    draw.text((x, y), shaped, font=f, fill=color)
+    f = get_font(size)
+
+    draw.text(
+        (W // 2, y),
+        str(text),
+        font=f,
+        fill=color,
+        anchor="mm",
+        direction="rtl",
+        language="fa",
+        align="center"
+    )
 
 def get_price():
-    r = requests.get(
+    response = requests.get(
         SOURCE_URL,
         headers={"User-Agent": "Mozilla/5.0"},
         timeout=30
     )
-    r.raise_for_status()
+    response.raise_for_status()
 
     card = re.search(
         r'href="/markets/GOLD18".*?</a>',
-        r.text,
+        response.text,
         re.I | re.S
     )
+
     if not card:
-        raise ValueError("GOLD18 not found")
+        raise ValueError("GOLD18 not found on Babazar")
 
     match = re.search(
         r'<span[^>]*>\s*([\d,]+)\s*</span>',
         card.group(0),
         re.I | re.S
     )
+
     if not match:
         raise ValueError("Gold price not found")
 
     price = int(match.group(1).replace(",", ""))
+
     if not 1_000_000 <= price <= 1_000_000_000:
-        raise ValueError("Invalid price")
+        raise ValueError("Invalid gold price")
 
     return price
 
 def create_poster(price):
+    check_persian_support()
+
     img = Image.new("RGB", (W, H), BLACK)
     draw = ImageDraw.Draw(img)
 
-    # Background
+    # Background gradient
     for y in range(H):
         shade = int(8 + 8 * y / H)
-        draw.line((0, y, W, y), fill=(shade, shade - 1, shade - 3))
+        draw.line(
+            (0, y, W, y),
+            fill=(shade, shade - 1, shade - 3)
+        )
 
-    # Decorative gold frame
+    # Double gold frame
     draw.rounded_rectangle(
         (35, 35, W - 35, H - 35),
         radius=35,
         outline=GOLD,
         width=4
     )
+
     draw.rounded_rectangle(
         (52, 52, W - 52, H - 52),
         radius=28,
@@ -106,8 +126,13 @@ def create_poster(price):
         width=2
     )
 
-    # Decorative ornaments
-    for x, y in [(90, 95), (990, 95), (90, 1250), (990, 1250)]:
+    # Decorative corners
+    for x, y in [
+        (90, 95),
+        (990, 95),
+        (90, 1250),
+        (990, 1250)
+    ]:
         draw.ellipse(
             (x - 9, y - 9, x + 9, y + 9),
             fill=GOLD
@@ -117,52 +142,83 @@ def create_poster(price):
     centered(
         draw,
         "گالری طلای آنلاین زرآرا",
-        135,
+        175,
         58,
         LIGHT_GOLD
     )
+
     centered(
         draw,
         "زیبایی، درخشش و اصالت",
-        220,
+        255,
         34,
         WHITE
     )
 
     draw.line(
-        (250, 310, 830, 310),
+        (250, 315, 830, 315),
         fill=GOLD,
         width=3
     )
 
-    # Gold title
-    centered(draw, "قیمت روز طلا", 390, 58, LIGHT_GOLD)
-    centered(draw, "طلای ۱۸ عیار", 485, 43, WHITE)
+    # Heading
+    centered(
+        draw,
+        "قیمت روز طلا",
+        430,
+        58,
+        LIGHT_GOLD
+    )
 
-    # Price panel
+    centered(
+        draw,
+        "طلای ۱۸ عیار",
+        520,
+        43,
+        WHITE
+    )
+
+    # Price frame
     draw.rounded_rectangle(
-        (115, 620, 965, 950),
+        (115, 625, 965, 950),
         radius=35,
         fill=DARK,
         outline=GOLD,
         width=4
     )
 
-    centered(draw, digits(f"{price:,}"), 700, 82, LIGHT_GOLD)
-    centered(draw, "تومان", 825, 46, GOLD)
+    # Price
+    price_text = fa_digits(f"{price:,}")
+
+    centered(
+        draw,
+        price_text,
+        755,
+        82,
+        LIGHT_GOLD
+    )
+
+    centered(
+        draw,
+        "تومان",
+        870,
+        46,
+        GOLD
+    )
 
     # Persian date
     now = datetime.now(ZoneInfo("Asia/Tehran"))
-    jd = jdatetime.date.fromgregorian(
+
+    jalali = jdatetime.date.fromgregorian(
         year=now.year,
         month=now.month,
         day=now.day
     )
 
     date_text = (
-        f"{digits(jd.year)}/"
-        f"{digits(f'{jd.month:02d}')}/"
-        f"{digits(f'{jd.day:02d}')}"
+        f"{fa_digits(jalali.year)}/"
+        f"{fa_digits(f'{jalali.month:02d}')}/"
+        f"{fa_digits(f'{jalali.day:02d}')}"
     )
 
     draw.rounded_rectangle(
@@ -171,17 +227,31 @@ def create_poster(price):
         outline=GOLD,
         width=3
     )
-    centered(draw, date_text, 1070, 38, LIGHT_GOLD)
 
     centered(
         draw,
+        date_text,
+        1098,
+        38,
+        LIGHT_GOLD
+    )
+
+    # Footer
+    centered(
+        draw,
         "زرآرا | انتخابی از جنس درخشش",
-        1200,
+        1230,
         32,
         WHITE
     )
 
-    img.save("zarara_poster.jpg", quality=96)
+    img.save(
+        "zarara_poster.jpg",
+        "JPEG",
+        quality=96
+    )
+
+    print("POSTER CREATED")
     return date_text
 
 def send_photo():
@@ -206,26 +276,33 @@ def send_photo():
 
     print("Bale HTTP:", response.status_code)
     print("Bale response:", response.text[:1000])
+
     response.raise_for_status()
 
     result = response.json()
+
     if result.get("ok") is False:
-        raise RuntimeError(result.get("description", "Send failed"))
+        raise RuntimeError(
+            result.get("description", "Photo sending failed")
+        )
 
     print("PHOTO SENT SUCCESSFULLY")
 
 def main():
-    print("GETTING GOLD PRICE")
-    price = get_price()
-    print("PRICE:", price)
+    print("STEP 1: CHECK PERSIAN FONT")
+    check_persian_support()
 
-    print("CREATING POSTER")
+    print("STEP 2: GET GOLD PRICE")
+    price = get_price()
+    print("GOLD18:", f"{price:,}")
+
+    print("STEP 3: CREATE POSTER")
     create_poster(price)
 
-    print("SENDING TO BALE")
+    print("STEP 4: SEND PHOTO")
     send_photo()
 
-    print("DONE")
+    print("ALL STEPS COMPLETED")
 
 if __name__ == "__main__":
     try:
